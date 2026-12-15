@@ -66,8 +66,12 @@
     </div>
   </div>
 
+  <div v-if="estado === 'pregunta'" class="text-center mt-5">
+    <button class="btn btn-link btn-sm text-body-secondary" @click="reiniciar">Abandonar y volver a empezar</button>
+  </div>
+
   <!-- Resultado -->
-  <div v-else class="card shadow-sm">
+  <div v-else-if="estado === 'resultado'" class="card shadow-sm">
     <div class="card-body text-center p-4">
       <div class="display-1 fw-bold" :class="porcentaje >= 70 ? 'text-success' : 'text-danger'">{{ porcentaje }}%</div>
       <p class="lead">{{ aciertos }} de {{ examen.length }} correctas</p>
@@ -89,6 +93,7 @@
 <script>
 const TOTAL = 20
 const KEY = 'transito-stats'  // { [numero]: { intentos, errores } }, más 'examenes'
+const KEY_EXAMEN = 'transito-examen'  // examen en curso, para retomarlo si se recarga la página
 
 // preguntas.md → [{ n, texto, img, opciones: [{ letra, texto, correcta }] }]
 function parsear(md) {
@@ -136,12 +141,25 @@ Vue.createApp({
     letraCorrecta() { return this.actual.opciones.find(o => o.correcta).letra },
     porcentaje() { return Math.round(this.aciertos * 100 / this.examen.length) },
     examenes() { return this.stats.examenes || 0 },
+    // Lo que hace falta para retomar el examen (preguntas guardadas por número)
+    progreso() {
+      const { estado, i, elegida, revelada, aciertos } = this
+      return { estado, i, elegida, revelada, aciertos,
+               examen: this.examen.map(p => p.n), errores: this.errores.map(p => p.n) }
+    },
+  },
+  watch: {
+    progreso(p) {
+      if (p.estado === 'inicio') localStorage.removeItem(KEY_EXAMEN)
+      else localStorage.setItem(KEY_EXAMEN, JSON.stringify(p))
+    },
   },
   async mounted() {
     try {
       const r = await fetch('preguntas.md', { cache: 'no-cache' })
       if (!r.ok) throw new Error(r.status)
       this.preguntas = parsear(await r.text())
+      this.retomar()
     } catch (e) {
       this.error = 'No se pudo cargar preguntas.md (' + e.message + '). Si lo abrís como archivo local, serví la carpeta con "python3 -m http.server".'
     }
@@ -177,6 +195,19 @@ Vue.createApp({
       if (!this.revelada) return k === this.elegida ? 'active' : ''
       if (o.correcta) return 'list-group-item-success fw-bold'
       return k === this.elegida ? 'list-group-item-danger' : ''
+    },
+    retomar() {
+      const p = JSON.parse(localStorage.getItem(KEY_EXAMEN) || 'null')
+      if (!p) return
+      const porN = n => this.preguntas.find(q => q.n === n)
+      const examen = p.examen.map(porN)
+      if (examen.includes(undefined)) return localStorage.removeItem(KEY_EXAMEN)  // cambió preguntas.md
+      Object.assign(this, p, { examen, errores: p.errores.map(porN) })
+    },
+    reiniciar() {
+      if (confirm('¿Abandonar este examen y volver al inicio? Lo respondido hasta ahora no se pierde del historial.')) {
+        this.estado = 'inicio'
+      }
     },
     guardar() { localStorage.setItem(KEY, JSON.stringify(this.stats)) },
     borrar() {
