@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador – Examen de manejo La Matanza</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
+</head>
+<body class="bg-body-tertiary">
+<div id="app" class="container py-4 col-lg-7">
+  <h1 class="h3 mb-4 text-center">🚦 Examen de manejo – La Matanza</h1>
+
+  <div v-if="error" class="alert alert-danger">{{ error }}</div>
+  <div v-else-if="!preguntas.length" class="text-center"><div class="spinner-border"></div></div>
+
+  <!-- Inicio -->
+  <div v-else-if="estado === 'inicio'" class="card shadow-sm">
+    <div class="card-body text-center p-4">
+      <p class="lead">{{ TOTAL }} preguntas al azar de un banco de {{ preguntas.length }}.</p>
+      <p class="text-body-secondary">Las preguntas que más errás aparecen más seguido.</p>
+      <p v-if="examenes" class="text-body-secondary">Exámenes rendidos: {{ examenes }}</p>
+      <button class="btn btn-primary btn-lg px-5" @click="empezar">Empezar</button>
+      <div v-if="examenes" class="mt-4">
+        <button class="btn btn-link btn-sm text-danger" @click="borrar">Borrar historial</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pregunta -->
+  <div v-else-if="estado === 'pregunta'" class="card shadow-sm">
+    <div class="card-header d-flex justify-content-between">
+      <span>Pregunta {{ i + 1 }} de {{ examen.length }}</span>
+      <span class="badge text-bg-success align-self-center">{{ aciertos }} correctas</span>
+    </div>
+    <div class="progress rounded-0">
+      <div class="progress-bar" :style="{ width: (i / examen.length * 100) + '%' }"></div>
+    </div>
+    <div class="card-body p-4">
+      <h2 class="h5 mb-3">{{ actual.texto }}</h2>
+      <img v-if="actual.img" :src="actual.img" class="img-fluid d-block mx-auto mb-3" alt="">
+      <div class="list-group">
+        <button v-for="(o, k) in actual.opciones" :key="k" type="button"
+                class="list-group-item list-group-item-action py-3" :class="claseOpcion(k)"
+                :disabled="revelada" @click="elegida = k">
+          <strong>{{ o.letra }})</strong> {{ o.texto }}
+          <span v-if="revelada && o.correcta" class="float-end">✔</span>
+          <span v-else-if="revelada && k === elegida" class="float-end">✘</span>
+        </button>
+      </div>
+      <div v-if="revelada" class="alert mt-3 mb-0" :class="acerto ? 'alert-success' : 'alert-danger'">
+        {{ acerto ? '¡Correcto!' : 'Incorrecto. La correcta es la ' + letraCorrecta + ').' }}
+      </div>
+      <p v-if="revelada && previo" class="mt-2 mb-0 small text-body-secondary">
+        <span class="badge" :class="previo.aciertos < previo.intentos ? 'text-bg-warning' : 'text-bg-secondary'">
+          {{ Math.round(previo.aciertos * 100 / previo.intentos) }}%
+        </span>
+        Antes la acertaste {{ previo.aciertos }} de {{ previo.intentos }} {{ previo.intentos === 1 ? 'vez' : 'veces' }}.
+      </p>
+    </div>
+    <div class="card-footer text-end">
+      <button class="btn btn-lg" :class="revelada ? 'btn-primary' : 'btn-outline-primary'"
+              :disabled="elegida === null" @click="siguiente">
+        {{ revelada ? (i + 1 < examen.length ? 'Siguiente →' : 'Ver resultado') : 'Corregir' }}
+      </button>
+    </div>
+  </div>
+
+  <!-- Resultado -->
+  <div v-else class="card shadow-sm">
+    <div class="card-body text-center p-4">
+      <div class="display-1 fw-bold" :class="porcentaje >= 70 ? 'text-success' : 'text-danger'">{{ porcentaje }}%</div>
+      <p class="lead">{{ aciertos }} de {{ examen.length }} correctas</p>
+      <p :class="porcentaje >= 70 ? 'text-success' : 'text-danger'">
+        {{ porcentaje >= 70 ? '¡Aprobado! 🎉' : 'A seguir practicando 💪' }}
+      </p>
+      <button class="btn btn-primary btn-lg px-5" @click="empezar">Otro examen</button>
+    </div>
+    <ul v-if="errores.length" class="list-group list-group-flush">
+      <li class="list-group-item list-group-item-danger fw-bold">Para repasar</li>
+      <li v-for="p in errores" :key="p.n" class="list-group-item">
+        <div>{{ p.texto }}</div>
+        <div class="text-success">✔ {{ p.opciones.find(o => o.correcta).letra }}) {{ p.opciones.find(o => o.correcta).texto }}</div>
+      </li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const TOTAL = 20
+const KEY = 'transito-stats'  // { [numero]: { intentos, errores } }, más 'examenes'
+
+// preguntas.md → [{ n, texto, img, opciones: [{ letra, texto, correcta }] }]
+function parsear(md) {
+  return md.split(/^## /m).slice(1).map(bloque => {
+    const [titulo, ...lineas] = bloque.split('\n')
+    const [, n, texto] = titulo.match(/^(\d+)\.\s*(.*)$/)
+    const img = lineas.map(l => l.match(/^!\[.*\]\((.*)\)/)).find(Boolean)?.[1]
+    const opciones = lineas.map(l => l.match(/^- (\[([x-])\] )?([a-z])\) (.*)$/)).filter(Boolean)
+      .map(m => ({ letra: m[3], texto: m[4], correcta: m[2] === 'x' }))
+    return { n: +n, texto, img, opciones }
+  }).filter(p => p.opciones.some(o => o.correcta))
+}
+
+// Muestreo ponderado sin reposición (Efraimidis-Spirakis).
+// Peso = tasa de error (errores/intentos); nunca vistas = 1, así salen pronto.
+// El piso de 0.05 hace que las que siempre acertó aparezcan de vez en cuando.
+function elegir(preguntas, stats, k) {
+  return preguntas
+    .map(p => {
+      const s = stats[p.n]
+      const peso = s?.intentos ? 0.05 + s.errores / s.intentos : 1
+      return { p, clave: Math.random() ** (1 / peso) }
+    })
+    .sort((a, b) => b.clave - a.clave)
+    .slice(0, k)
+    .map(x => x.p)
+}
+
+Vue.createApp({
+  data: () => ({
+    TOTAL, preguntas: [], error: null, estado: 'inicio',
+    examen: [], i: 0, elegida: null, revelada: false, aciertos: 0, errores: [],
+    stats: JSON.parse(localStorage.getItem(KEY) || '{}'),
+  }),
+  computed: {
+    actual() { return this.examen[this.i] },
+    acerto() { return this.actual.opciones[this.elegida]?.correcta },
+    // Historial sin contar el intento actual (que ya se guardó al corregir)
+    previo() {
+      const s = this.stats[this.actual.n]
+      const intentos = (s?.intentos || 0) - 1
+      if (intentos < 1) return null
+      return { intentos, aciertos: intentos - (s.errores - (this.acerto ? 0 : 1)) }
+    },
+    letraCorrecta() { return this.actual.opciones.find(o => o.correcta).letra },
+    porcentaje() { return Math.round(this.aciertos * 100 / this.examen.length) },
+    examenes() { return this.stats.examenes || 0 },
+  },
+  async mounted() {
+    try {
+      const r = await fetch('preguntas.md', { cache: 'no-cache' })
+      if (!r.ok) throw new Error(r.status)
+      this.preguntas = parsear(await r.text())
+    } catch (e) {
+      this.error = 'No se pudo cargar preguntas.md (' + e.message + '). Si lo abrís como archivo local, serví la carpeta con "python3 -m http.server".'
+    }
+  },
+  methods: {
+    empezar() {
+      this.examen = elegir(this.preguntas, this.stats, TOTAL)
+      Object.assign(this, { i: 0, elegida: null, revelada: false, aciertos: 0, errores: [], estado: 'pregunta' })
+      window.scrollTo(0, 0)
+    },
+    siguiente() {
+      if (!this.revelada) {
+        const s = this.stats[this.actual.n] ||= { intentos: 0, errores: 0 }
+        s.intentos++
+        if (this.acerto) this.aciertos++
+        else { s.errores++; this.errores.push(this.actual) }
+        this.guardar()
+        this.revelada = true
+        return
+      }
+      if (++this.i < this.examen.length) {
+        this.elegida = null
+        this.revelada = false
+      } else {
+        this.stats.examenes = this.examenes + 1
+        this.guardar()
+        this.estado = 'resultado'
+      }
+      window.scrollTo(0, 0)
+    },
+    claseOpcion(k) {
+      const o = this.actual.opciones[k]
+      if (!this.revelada) return k === this.elegida ? 'active' : ''
+      if (o.correcta) return 'list-group-item-success fw-bold'
+      return k === this.elegida ? 'list-group-item-danger' : ''
+    },
+    guardar() { localStorage.setItem(KEY, JSON.stringify(this.stats)) },
+    borrar() {
+      if (confirm('¿Borrar todo el historial de aciertos y errores?')) {
+        this.stats = {}
+        localStorage.removeItem(KEY)
+      }
+    },
+  },
+}).mount('#app')
+</script>
+</body>
+</html>
