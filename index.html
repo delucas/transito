@@ -40,13 +40,14 @@
       <h2 class="h5 mb-3">{{ actual.texto }}</h2>
       <img v-if="actual.img" :src="actual.img" class="img-fluid d-block mx-auto mb-3" alt="">
       <div class="list-group">
-        <button v-for="(o, k) in actual.opciones" :key="k" type="button"
-                class="list-group-item list-group-item-action py-3" :class="claseOpcion(k)"
-                :disabled="revelada" @click="elegida = k">
+        <!-- label y no button: Chrome Android no agranda el texto de los botones con la accesibilidad -->
+        <label v-for="(o, k) in actual.opciones" :key="k"
+               class="list-group-item list-group-item-action py-3" :class="[claseOpcion(k), { 'pe-none': revelada }]">
+          <input type="radio" class="visually-hidden" name="opcion" :value="k" v-model="elegida" :disabled="revelada">
           <strong>{{ o.letra }})</strong> {{ o.texto }}
           <span v-if="revelada && o.correcta" class="float-end">✔</span>
           <span v-else-if="revelada && k === elegida" class="float-end">✘</span>
-        </button>
+        </label>
       </div>
       <div v-if="revelada" class="alert mt-3 mb-0" :class="acerto ? 'alert-success' : 'alert-danger'">
         {{ acerto ? '¡Correcto!' : 'Incorrecto. La correcta es la ' + letraCorrecta + ').' }}
